@@ -1,0 +1,9 @@
+<题目名称>/
+├── problem.md
+├── data.zip
+├── <题目英文名>.zip  # 引用附件样例时提供
+├── std.cpp
+├── checker.cpp  # 可选
+├── gen.cpp
+├── val.cpp
+└── info.md

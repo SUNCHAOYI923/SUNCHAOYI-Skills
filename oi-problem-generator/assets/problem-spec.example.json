@@ -1,0 +1,146 @@
+{
+  "id": "AT_agc026_c",
+  "title": "[AGC026C] 字符串染色",
+  "folder_name": "[AGC026C] 字符串染色",
+  "language": "zh-CN",
+  "time_limit_ms": 2000,
+  "memory_limit_mb": 1024,
+  "cpp_standard": "gnu++17",
+  "limit_rationale": "每半最多枚举 $2^{18}=262144$ 种染色。若用一个分隔符连接两个串，每个键长至多 19 字节，每半所有键的原始字符总量小于 5 MiB。实际耗时和含哈希表开销的内存峰值需在评测环境实测。",
+  "statement": {
+    "background": "",
+    "description": "给定一个长度为 $2N$ 的小写英文字母串 $S$。将每个位置染成红色或蓝色，使从左到右读出的红色字符组成的串，等于从右到左读出的蓝色字符组成的串。求合法染色方案数。只要有一个位置的颜色不同，就视为不同方案。",
+    "multiple_test_cases": false,
+    "test_count_variable": "t",
+    "case_input_format": "",
+    "input_format": "第一行输入整数 $N$。第二行输入字符串 $S$。",
+    "output_format": "输出满足条件的染色方案数。",
+    "notes": "答案可能超过 32 位有符号整数范围。",
+    "constraints": [
+      "$1 \\le N \\le 18$",
+      "$|S| = 2N$",
+      "$S$ 仅包含小写英文字母"
+    ],
+    "samples": [
+      {
+        "input": "4\ncabaacba\n",
+        "output": "4\n",
+        "explanation": "用 `R` 和 `B` 分别表示红色和蓝色。合法方案为 `RBBRBBRR`、`RBBBRBRR`、`BRRRBRBB` 和 `BRRBRRBB`。前两种方案读出 `caba`，后两种读出 `abac`。"
+      },
+      {
+        "input": "1\nab\n",
+        "output": "0\n",
+        "explanation": "两种颜色必须各占一个位置，但两个字符不同。"
+      }
+    ]
+  },
+  "solution": {
+    "summary": "折半枚举。对左半段的每种染色，按正序提取红串与蓝串，统计每个有序串对的出现次数。对右半段的每种染色，按逆序提取蓝串与红串，将对应串对的出现次数累加到答案。",
+    "proof": "两串相等时长度都为 $N$，所以左半段红色位置数等于右半段蓝色位置数。按此长度切开相等的两串，前段要求左红正序等于右蓝逆序，后段要求右红正序等于左蓝逆序。两个条件恰好等价于串对相同。每个完整方案唯一分成左右两种染色，因此按出现次数求和无重无漏。",
+    "complexity": "用哈希表统计时，期望时间和最坏存储空间均为 $O(N2^N)$。",
+    "implementation_notes": [
+      "连接两个串时使用字母表外的分隔符，保留空串及分界。重复的键要累计次数。",
+      "所有字符相同时答案达到上界 $\\binom{2N}{N}$，最大为 $9075135300$，用 64 位整数累加。"
+    ]
+  },
+  "checker": {
+    "mode": "standard",
+    "description": "精确输出单个整数。"
+  },
+  "validator_checks": [
+    "检查 $1 \\le N \\le 18$",
+    "检查 $|S|=2N$",
+    "检查 $S$ 仅含小写英文字母",
+    "检查输入结束后无额外 token"
+  ],
+  "data_plan": {
+    "global_seed": 20260707,
+    "naming": "两位组号-用途，例如 01-min、20-random、40-max-adversarial",
+    "cases": [
+      {
+        "name": "01-min",
+        "args": [
+          "--mode=min"
+        ],
+        "scale": "minimum",
+        "distribution": "最小合法实例",
+        "purpose": "覆盖下界和最短字符串",
+        "targets": [
+          "边界处理错误"
+        ],
+        "subtasks": []
+      },
+      {
+        "name": "10-tiny-random",
+        "args": [
+          "--mode=tiny"
+        ],
+        "scale": "tiny",
+        "distribution": "小规模随机字符",
+        "purpose": "用于暴力对拍",
+        "targets": [
+          "状态统计错误"
+        ],
+        "subtasks": []
+      },
+      {
+        "name": "30-medium-random",
+        "args": [
+          "--mode=random",
+          "--n=12",
+          "--alphabet=4"
+        ],
+        "scale": "medium",
+        "distribution": "受控字符集随机",
+        "purpose": "覆盖一般情况",
+        "targets": [
+          "仅对特殊字符分布正确"
+        ],
+        "subtasks": []
+      },
+      {
+        "name": "50-max-adversarial",
+        "args": [
+          "--mode=adversarial",
+          "--n=18"
+        ],
+        "scale": "maximum",
+        "distribution": "最大规模高重复结构",
+        "purpose": "压满复杂度并制造大量相同状态",
+        "targets": [
+          "32 位溢出",
+          "低效枚举"
+        ],
+        "subtasks": []
+      }
+    ],
+    "corner_cases": [
+      "最小 $N$",
+      "所有字符相同",
+      "所有字符尽量不同",
+      "左右半段高度对称或完全不匹配",
+      "答案为 0",
+      "答案超过 32 位整数"
+    ],
+    "wrong_solutions": [
+      "使用 32 位整数保存答案",
+      "左右读取方向处理错误",
+      "只统计一种颜色子序列",
+      "复杂度高于 $O(2^N \\operatorname{poly}(N))$"
+    ]
+  },
+  "partial_scoring": {
+    "enabled": false,
+    "total_score": 100,
+    "subtasks": []
+  },
+  "assumptions": [],
+  "unresolved_issues": [],
+  "adaptation": {
+    "source": "AtCoder AGC026 C",
+    "learning_goal": "从两种颜色的数量关系推出折半匹配条件。",
+    "preserved_core": "折半枚举与有序串对计数。",
+    "changes": "本示例演示原题的规格填写，补充了无解样例，未改变规则。",
+    "algorithm_impact": "沿用原算法，需保留重复状态的计数并使用 64 位整数。"
+  }
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "信息学题目改编生成器"
+  short_description: "把单道算法竞赛题改编成完整可评测中文题目包和测试数据"
+  default_prompt: "使用 $oi-problem-generator 根据我提供的一道题或题面，生成完整可评测的中文改编题目包。"
