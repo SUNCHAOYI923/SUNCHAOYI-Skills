@@ -9,7 +9,7 @@
   const pageSize = 24;
   let report, docs, rows = [], visible = [], tab, selected, limit, active;
   let storageKey, unsaved = false, requestId = 0;
-  const history = [], contexts = new Set(), sources = new Set();
+  const history = [];
 
   function notify(message) {
     $('notice').textContent = message;
@@ -28,14 +28,29 @@
 
   async function savedProgress(data) {
     try {
+      const hasDecisions = Boolean(data.exportedAt) || data.findings.some(f => group(f) === 'done');
       const key = await progressKey(Review.snapshot(data));
       let states = localStorage.getItem(key);
       // Older dashboards keyed imported files by the entire JSON, including decisions.
-      if (states == null && (data.exportedAt || data.findings.some(f => group(f) === 'done'))) {
+      if (states == null && hasDecisions) {
         states = localStorage.getItem(await progressKey(JSON.stringify(data)));
       }
-      return {key, states};
+      return {key, states, hasDecisions};
     } catch { return {}; }
+  }
+
+  function restoreProgress({key, states, hasDecisions}, imported) {
+    storageKey = key;
+    const conflict = states?.length === rows.length && states !== decisions();
+    const autoRestore = !imported && !hasDecisions;
+    if (conflict && (autoRestore || confirm('此报告在本机有不同的审查进度。确定恢复本机进度吗？选择“取消”会使用文件中的决定。'))) {
+      const status = {a:'accepted', r:'rejected', p:'pending'};
+      rows.forEach(({f}, i) => {
+        if (f.category !== 'direct') f.status = status[states[i]] || f.status;
+      });
+    }
+    // Opening a fresh report must not create a conflict with a later import.
+    save(states != null || hasDecisions);
   }
 
   function save(write = true) {
@@ -54,39 +69,29 @@
       const next = Review.index(data);
       const progress = await savedProgress(data);
       // Keep the current report usable until the latest request is ready.
-      if (request === requestId) showReport(data, next, progress, Boolean(file));
+      if (request !== requestId) return;
+      if (unsaved && !storageKey && !confirm('当前进度尚未导出，继续导入将替换它。')) return;
+      report = data;
+      docs = next;
+      showReport(progress, Boolean(file));
     } catch (err) {
       if (request === requestId) notify('导入失败。' + err.message);
     }
   }
 
-  function showReport(data, next, {key,states}, imported) {
-    if (unsaved && !storageKey && !confirm('当前进度尚未导出，继续导入将替换它。')) return;
-    storageKey = key;
-    docs = next;
-    report = data;
-    const labels = Review.labels(data.documents.map(d => d.path));
+  function showReport(progress, imported) {
+    const labels = Review.labels(report.documents.map(d => d.path));
     rows = [];
     [...docs.values()].forEach((doc,i) => {
       doc.label = labels[i];
       for (const f of doc.items) {
-        rows.push({doc, f, id:rows.length, line:Review.lineAt(doc.starts, f.start)+1});
+        rows.push({doc, f, id:rows.length, line:Review.lineAt(doc.starts, f.start)+1, source:false, context:false});
       }
     });
     history.length = 0;
-    contexts.clear();
-    sources.clear();
     unsaved = false;
-    const hasDecisions = data.exportedAt || rows.some(({f}) => group(f) === 'done');
-    if (states?.length === rows.length && states !== decisions() &&
-        ((!imported && !hasDecisions) || confirm('此报告在本机有不同的审查进度。确定恢复本机进度吗？选择“取消”会使用文件中的决定。'))) {
-      rows.forEach(({f}, i) => {
-        if (f.category !== 'direct') f.status = {a:'accepted', r:'rejected', p:'pending'}[states[i]] || f.status;
-      });
-    }
-    // Merely opening an untouched report should not create a conflict with an imported file.
-    save(states != null || hasDecisions);
-    const title = typeof data.title === 'string' ? data.title.trim() : '';
+    restoreProgress(progress, imported);
+    const title = typeof report.title === 'string' ? report.title.trim() : '';
     $('reportTitle').textContent = $('reportTitle').title = title;
     $('reportTitle').hidden = !title || title === '笔记审查';
     document.title = $('reportTitle').hidden ? '笔记审查' : title + ' · 笔记审查';
@@ -101,12 +106,11 @@
     selectDocument('');
   }
 
-  function selectDocument(id) {
+  function selectDocument(id, focus) {
     selected = id;
-    const items = id ? docs.get(id).items : report.findings;
-    tab = Object.keys(tabNames).find(key => items.some(f => group(f) === key)) || 'pending';
+    tab = focus && group(focus.f);
     renderQueue();
-    resetList(true);
+    resetList(true, focus);
   }
 
   function renderQueue() {
@@ -168,7 +172,7 @@
   }
 
   function card(row) {
-    const {id,f} = row, raw = sources.has(id), open = contexts.has(id);
+    const {id, f, source:raw, context:open} = row;
     const controls = f.status === 'pending'
       ? `<button data-action="rejected" title="保留原文 (R)">${icon('cross')}保留原文</button>
          <button data-action="accepted" class="primary" title="采纳建议 (A)">${icon('tick')}采纳</button>`
@@ -240,34 +244,34 @@
     return `<div class="empty">${icon(action?'search':'tick')}<h2>${label}</h2>${hint}${action}</div>`;
   }
 
-  function renderList() {
+  function renderList(focus) {
     const query = $('query').value.trim().toLowerCase(), category = $('category').value;
-    const counts = {pending:0, done:0, auto:0};
-    visible = rows.filter(({doc,f}) => {
-      if (selected && selected !== doc.id) return false;
-      if (query && ![doc.path, f.reason, f.original, f.replacement].some(t => t.toLowerCase().includes(query))) return false;
-      const status = group(f);
-      if (status === tab && category && category !== f.category) return false;
-      counts[status]++;
-      return status === tab;
-    });
+    const byTab = {pending:[], done:[], auto:[]};
+    for (const row of rows) {
+      const {doc,f} = row;
+      if (selected && selected !== doc.id) continue;
+      if (query && ![doc.path, f.reason, f.original, f.replacement].some(t => t.toLowerCase().includes(query))) continue;
+      byTab[group(f)].push(row);
+    }
+    tab ||= Object.keys(tabNames).find(key => byTab[key].length) || 'pending';
+    if (category) byTab[tab] = byTab[tab].filter(row => row.f.category === category);
+    visible = byTab[tab];
+    if (focus) limit = Math.max(pageSize, visible.indexOf(focus) + 1);
     $('tabs').innerHTML = Object.entries(tabNames).map(([key,name]) =>
-      `<button data-tab="${key}" aria-pressed="${key===tab}">${name}<span class="num">${counts[key]}</span></button>`).join('');
+      `<button data-tab="${key}" aria-pressed="${key===tab}">${name}<span class="num">${byTab[key].length}</span></button>`).join('');
     $('category').parentElement.hidden = tab === 'auto' || $('category').options.length < 2;
     $('cards').innerHTML = visible.length ? visible.slice(0,limit).map(card).join('') +
       (visible.length>limit ? `<button id="more" data-action="more">查看更多 · 剩余 ${visible.length-limit} 条</button>` : '') : empty();
     typeset($('cards'));
   }
 
-  function resetList(clear) {
-    if (clear) {
-      $('query').value = '';
-      $('category').value = '';
-    }
+  function resetList(clear, focus) {
+    if (clear) $('query').value = $('category').value = '';
     limit = pageSize;
     active = null;
-    renderList();
-    $('cards').scrollTop = 0;
+    renderList(focus);
+    if (focus) highlight(focus.id, true);
+    else $('cards').scrollTop = 0;
   }
 
   const cardNode = id => $('cards').querySelector(`[data-row="${id}"]`);
@@ -281,14 +285,7 @@
   }
 
   function jump(row) {
-    if (selected && selected !== row.doc.id) selected = '';
-    tab = group(row.f);
-    $('query').value = $('category').value = '';
-    const index = rows.filter(r => (!selected || r.doc.id===selected) && group(r.f)===tab).indexOf(row);
-    limit = Math.max(pageSize,index+1);
-    renderQueue();
-    renderList();
-    highlight(row.id, true);
+    selectDocument(selected === row.doc.id ? selected : '', row);
   }
 
   function setStatus(row, status) {
@@ -365,20 +362,19 @@
     if (action === 'more') { limit += pageSize; return renderList(); }
     const node = e.target.closest('[data-row]');
     if (!node) return;
-    const id = +node.dataset.row;
+    const row = rows[+node.dataset.row];
+    const {id} = row;
     if (!action) return highlight(id);
     if (action === 'context' || action === 'source') {
-      const set = action === 'context' ? contexts : sources;
-      if (set.has(id)) set.delete(id);
-      else set.add(id);
+      row[action] = !row[action];
       highlight(id);
-      node.outerHTML = card(rows[id]);
+      node.outerHTML = card(row);
       const updated = cardNode(id);
       typeset(updated);
       updated.querySelector(`[data-action="${action}"]`).focus({preventScroll:true});
       return;
     }
-    decide(rows[id],action);
+    decide(row,action);
   };
 
   document.addEventListener('keydown', e => {

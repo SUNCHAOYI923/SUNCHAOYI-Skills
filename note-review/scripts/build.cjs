@@ -23,8 +23,7 @@ function locator(content, file) {
   const bom = Number(content.startsWith('\uFEFF'));
   const text = lf(content.slice(bom));
   const lines = Review.lineStarts(text), rawLines = Review.lineStarts(content);
-  function raw(pos) {
-    const i = Review.lineAt(lines, pos);
+  function raw(pos, i = Review.lineAt(lines, pos)) {
     return rawLines[i] + pos - lines[i] + (i === 0 ? bom : 0);
   }
   return (item, number) => {
@@ -45,7 +44,7 @@ function locator(content, file) {
       const locations = hits.slice(0,5).map(({pos,row}) => `${row+1}:${pos-lines[row]+1}`);
       throw Error(`${where} 匹配多处（行:列 ${locations.join('、')}${hits.length>5?'…':''}），请补 line 或紧邻的 before / after。`);
     }
-    const {pos,row} = hits[0], start = raw(pos), end = raw(pos + target.length);
+    const {pos,row} = hits[0], start = raw(pos, row), end = raw(pos + target.length);
     const change = lf(replacement);
     if (change === target) throw Error(`${where} 没有改动。请删除此项或单列待核实问题。`);
     const eol = content.slice(rawLines[row], rawLines[row+1]).match(/\r\n?|\n/) || content.match(/\r\n?|\n/);
@@ -60,7 +59,7 @@ function build(spec, dir, protectedFiles) {
     throw Error('清单需要 documents 数组，每份笔记的 findings 写在该笔记内。');
   }
   const root = path.resolve(dir, spec.root || '.');
-  const sources = new Map(), seen = new Set(), documents = [], findings = [];
+  const sources = new Map(), seen = new Set(), findings = [];
   let repeated = 0;
   for (const entry of spec.documents) {
     const file = path.resolve(root, slash(entry.path));
@@ -69,15 +68,15 @@ function build(spec, dir, protectedFiles) {
       throw Error(`${entry.path} 的 content 必须为字符串。需要从文件读取时请省略此字段。`);
     }
     const key = inline ? 'inline:' + file : identity(file);
-    if (!inline) protectedFiles.add(key);
-    if (!sources.has(key)) {
+    let src = sources.get(key);
+    if (!src) {
+      if (!inline) protectedFiles.add(key);
       const content = inline ? entry.content : read(file);
-      const id = 'd' + (documents.length + 1);
-      documents.push({id, path:file, content});
-      sources.set(key, {id, content, locate:locator(content, entry.path)});
+      src = {id:'d' + (sources.size + 1), file, content, locate:locator(content, entry.path)};
+      sources.set(key, src);
+    } else if (inline && src.content !== entry.content) {
+      throw Error(`${entry.path} 有两份不同的原文。`);
     }
-    const src = sources.get(key);
-    if (inline && src.content !== entry.content) throw Error(`${entry.path} 有两份不同的原文。`);
     for (const [i, item] of (entry.findings ?? []).entries()) {
       const edit = src.locate(item, i + 1);
       const signature = JSON.stringify([src.id, edit]);
@@ -88,13 +87,14 @@ function build(spec, dir, protectedFiles) {
   }
   // Preserve relative structure under the chosen root. For outside paths avoid embedding machine paths.
   let labels;
-  const rel = documents.map((doc,i) => {
-    const name = slash(path.relative(root, doc.path));
-    if (!name.startsWith('../') && !path.isAbsolute(name)) return name;
-    labels ??= Review.labels(documents.map(d => d.path));
-    return labels[i];
+  const documents = Array.from(sources.values(), ({id, file, content}, i) => {
+    let name = slash(path.relative(root, file));
+    if (name.startsWith('../') || path.isAbsolute(name)) {
+      labels ??= Review.labels(Array.from(sources.values(), src => src.file));
+      name = labels[i];
+    }
+    return {id, path:name, content};
   });
-  documents.forEach((d, i) => { d.path = rel[i]; });
   if (repeated || sources.size < spec.documents.length) {
     console.log(`已合并 ${spec.documents.length-sources.size} 份重复笔记和 ${repeated} 条重复建议。`);
   }
