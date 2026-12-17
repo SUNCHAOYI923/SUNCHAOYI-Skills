@@ -1,0 +1,194 @@
+:root {
+  --ink:#1c2c40; --faint:#607086; --line:#dfe6ed; --paper:#fff; --ground:#f4f7fa;
+  --pine:#087866; --deep:#066052; --mint:#e5f5ef; --rose:#ac4949;
+  --mono:Consolas,"SFMono-Regular",monospace;
+  --shadow:0 2px 5px #233d5910,0 1px 1px #233d5905;
+}
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+body { margin:0; color:var(--ink); background:var(--ground); font:14px/1.6 "Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif; font-variant-numeric:tabular-nums; height:100dvh; display:flex; flex-direction:column }
+h1,h2,h3,p { margin:0 }
+h1,h2,h3,strong { font-weight:650 }
+h1 { font-size:20px; white-space:nowrap; letter-spacing:.03em }
+h2 { font-size:16px }
+p { overflow-wrap:anywhere }
+svg { width:17px; height:17px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; vertical-align:middle; pointer-events:none }
+.sprites { position:absolute; width:0; height:0 }
+.logo { width:35px; height:35px; color:var(--pine); stroke:none }
+button,input,select { font:inherit; color:inherit }
+button,select { cursor:pointer }
+button { display:inline-flex; align-items:center; justify-content:center; gap:7px; border:1px solid var(--line); background:var(--paper); padding:7px 13px; color:#42536a; border-radius:8px; font-size:13px; font-weight:550; white-space:nowrap }
+button:hover:enabled { background:var(--ground); color:var(--ink); border-color:#bdccd9 }
+button:disabled { cursor:default; opacity:.42 }
+button.primary { background:var(--pine); border-color:var(--pine); color:white }
+button.primary:hover:enabled { background:var(--deep); color:white; border-color:var(--deep) }
+button.ghost { background:none; border-color:transparent; padding:6px 8px }
+button.ghost:hover:enabled { background:#edf3f5; border-color:transparent; color:var(--deep) }
+:focus-visible,.field:focus-within { outline:2px solid var(--pine); outline-offset:2px }
+header,.brand,.actions,.progress,.caption,.keys,.save,.summary,.toolbar,#tabs,.fields,.field,.row,.byline,.cardfoot,.group,.place { display:flex; align-items:center; gap:9px }
+header { justify-content:space-between; padding:16px 26px; background:white; border-bottom:1px solid var(--line) }
+.brand { min-width:0 }
+#reportTitle { margin-left:7px; padding-left:16px; border-left:1px solid var(--line); font-size:15px; color:var(--faint) }
+#reportTitle,.filename,.byline .path,.place .path { text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+#undoLast { padding:9px; margin-right:4px }
+#start { flex:1; display:grid; place-items:center; padding:20px }
+.welcome { max-width:580px; text-align:center; border:1px dashed #b7c7d3; background:white; border-radius:18px; padding:56px clamp(24px,7vw,84px); box-shadow:var(--shadow) }
+.welcome .logo { width:62px; height:62px; margin-bottom:14px }
+.welcome h2 { font-size:23px }
+.welcome p { margin:10px 0 24px; color:var(--faint) }
+.welcome .actions { justify-content:center }
+.drag .welcome,.drag #desk { outline:3px dashed var(--pine); outline-offset:-5px }
+
+/* The queue and revision list stay in reach while reading long proofs. */
+#desk { flex:1; min-height:0; display:grid; grid-template-columns:clamp(218px,18vw,290px) minmax(0,1fr) clamp(276px,22vw,356px) }
+aside,#workbench { min-width:0; min-height:0; display:flex; flex-direction:column }
+aside { background:white; padding:0 19px }
+.rail { background:#fbfcfd; border-right:1px solid var(--line) }
+.progress { gap:15px; padding:25px 2px; border-bottom:1px solid var(--line) }
+.progress p,.foot,.muted,.place,.byline { font-size:12px; color:var(--faint) }
+.progress p { margin-top:3px }
+.ring { width:62px; height:62px; flex-shrink:0; display:grid; place-items:center; border-radius:50%; background:conic-gradient(var(--pine) var(--done),#e5ebef 0) }
+.ring strong { background:#fbfcfd; display:grid; place-items:center; border-radius:inherit; width:52px; height:52px; font-size:16px; letter-spacing:-.03em }
+.caption,.group { color:var(--faint); font-size:13px; margin:21px 4px 10px; justify-content:space-between }
+#queue,#changes,#cards { min-height:0; overflow:auto; scrollbar-width:thin; scrollbar-color:#cbd7e1 transparent; overscroll-behavior:contain }
+#queue,#changes { flex:1; padding-bottom:14px }
+#queue button { width:100%; padding:11px 10px; justify-content:flex-start; gap:9px; background:transparent; border:none; margin-bottom:3px; font-weight:500 }
+#queue button:hover { background:#eef3f6 }
+#queue button[aria-pressed=true] { background:var(--mint); color:var(--deep); font-weight:650 }
+.filename { flex:1; text-align:left }
+.num,#changeCount { min-width:22px; padding:1px 6px; border-radius:6px; font-size:12px; line-height:19px; color:var(--faint); background:#edf1f5; text-align:center }
+[aria-pressed=true] .num,#changeCount { background:#d7eee7; color:var(--deep) }
+.foot { border-top:1px solid var(--line); padding:18px 0 }
+.keys { gap:5px; line-height:2.25 }
+kbd { display:inline-block; min-width:20px; padding:0 5px; text-align:center; border:1px solid var(--line); border-bottom-width:2px; border-radius:5px; background:white; font:12px/18px var(--mono) }
+
+#workbench { --gutter:clamp(16px,2vw,38px) }
+.toolbar { margin:0 var(--gutter); justify-content:space-between; gap:12px; min-height:76px; flex-wrap:wrap; padding:16px 0 }
+#tabs { gap:18px }
+#tabs button { padding:6px 0; background:none; border:0; border-bottom:2px solid transparent; border-radius:0; color:var(--faint); font-size:14px; gap:5px }
+#tabs button[aria-pressed=true] { color:var(--deep); border-color:var(--pine); font-weight:700 }
+.field { border:1px solid var(--line); border-radius:8px; background:white; color:var(--faint); font-size:13px; gap:6px }
+.field svg { width:15px; height:15px }
+.search { padding:0 9px; width:clamp(120px,11vw,200px) }
+.field input,.field select { width:100%; min-width:0; border:none; background:transparent; padding:0; outline:none; height:34px; color:var(--ink) }
+.field input::placeholder { color:#748397 }
+.category { position:relative }
+.field select { appearance:none; padding:0 27px 0 31px }
+.category svg { position:absolute; left:9px }
+.category svg:last-child { left:auto; right:8px }
+#cards { padding:2px var(--gutter) 30px; scroll-padding:4px }
+.card,.empty { padding:18px 21px; border:1px solid var(--line); border-radius:14px; background:white; box-shadow:var(--shadow); max-width:1080px; margin:0 auto 16px; overflow-wrap:anywhere }
+.card.active { border-color:#8ebeb6; box-shadow:0 0 0 1px #a3d5ca, var(--shadow) }
+.row,.cardfoot { justify-content:space-between }
+.byline { min-width:0; gap:8px }
+.byline .path { min-width:36px }
+.line,.badge,.status { white-space:nowrap; flex-shrink:0 }
+.badge,.status { font-weight:600; border-radius:6px; padding:3px 8px; font-size:12px; color:var(--deep); background:var(--mint) }
+.proof { background:#f0ebff; color:#6945ae }
+.language { background:#eaf1ff; color:#3561a3 }
+.consistency { background:#fff1de; color:#91580b }
+.reference { background:#e6f3fa; color:#24668a }
+.ghost.context-btn,.ghost.source { font-size:12px; color:var(--faint); padding:3px 5px; gap:4px }
+.ghost.context-btn svg,.ghost.source svg { width:15px }
+.context-btn[aria-expanded=true] svg { transform:rotate(180deg) }
+.reason { margin:13px 0; font-size:15px; line-height:1.8 }
+.diff { border-radius:9px; overflow:hidden; font-size:14px }
+.diff>div { display:grid; grid-template-columns:30px minmax(0,1fr); padding:11px 14px 11px 9px; line-height:1.8; align-items:baseline }
+.sign { font:600 17px/1 var(--mono); text-align:center }
+.diff .minus { background:#fff3f2; color:#613434 }
+.minus .sign,.old { color:var(--rose) }
+.plus { background:#eaf8f2; color:#155949 }
+.plus .sign,.new,.save svg { color:var(--pine) }
+.excerpt,.reason { min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; overflow-x:auto }
+.excerpt em { font-size:13px; font-style:normal; color:var(--faint) }
+.excerpt mark { color:inherit; background:#ffd8d5; border-radius:3px }
+.plus mark { background:#b9ecd8 }
+.source-view .excerpt,.source-view .reason,.context { font:13px/1.85 var(--mono),"Microsoft YaHei",sans-serif }
+.katex { font-size:1.08em; white-space:normal }
+.katex-display { margin:.4em 0; overflow:auto hidden; padding:4px }
+.context { padding:12px; margin:14px 0 0; border-radius:9px; background:var(--ground); color:#3f4e65; white-space:pre-wrap; overflow-wrap:anywhere }
+.context mark { background:#ffebae; color:#674607 }
+.cardfoot { margin-top:14px; gap:6px; flex-wrap:wrap }
+.cardfoot .actions { margin-left:auto; gap:8px }
+.cardfoot button { padding:6px 13px }
+.status.rejected { color:var(--faint); background:var(--ground) }
+.empty { box-shadow:none; border-style:dashed; text-align:center; padding:45px 20px; color:var(--faint) }
+.empty h2 { margin:5px 0 8px; color:var(--ink); font-size:18px }
+.empty svg { color:var(--pine); width:26px; height:26px }
+.empty button { margin-top:15px }
+#more { display:flex; margin:auto }
+
+.changes { border-left:1px solid var(--line); padding:0 22px }
+.summary { padding:23px 0; gap:8px; border-bottom:1px solid var(--line) }
+.summary svg { width:19px; height:19px; color:var(--pine) }
+.summary #changeCount { margin-left:auto }
+.group { margin:18px 0 4px }
+.group span { flex:1 }
+.group::before { content:''; width:7px; height:7px; border-radius:50%; background:#8699b2 }
+.group.accepted::before { background:var(--pine) }
+.change { display:block; text-align:left; white-space:normal; width:100%; padding:12px 7px; border:none; border-radius:6px; font-weight:400; overflow-wrap:anywhere; overflow-x:auto }
+.place { justify-content:space-between; margin-bottom:6px }
+.old { text-decoration:line-through; text-decoration-color:#d09696 }
+.new { font-weight:550 }
+.arrow { padding:0 6px; color:var(--faint) }
+.save { font-size:13px; color:#3a5361; margin-bottom:5px; gap:6px }
+#changes .muted { margin-top:20px }
+#notice { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); z-index:5; padding:11px 18px; border-radius:10px; width:max-content; max-width:94vw; overflow-wrap:anywhere; background:var(--ink); color:white; box-shadow:0 6px 24px #182f4850 }
+
+@media (max-width:1180px) {
+  #desk { grid-template-columns:205px minmax(0,1fr) 248px }
+  aside,.changes { padding:0 14px }
+  #tabs { gap:13px }
+  .toolbar { min-height:auto; gap:10px }
+  .progress { gap:10px }
+}
+@media (max-width:1030px) {
+  body { height:auto; min-height:100dvh }
+  #desk { grid-template-columns:205px minmax(0,1fr); align-items:start }
+  .rail { position:sticky; top:0; max-height:100dvh; grid-row:span 2; align-self:stretch }
+  .changes { grid-column:2; border:none; border-top:1px solid var(--line); padding:0 22px }
+  .summary { padding:15px 0 }
+  #cards,#changes { overflow:visible; flex:auto }
+  #cards { padding-bottom:12px }
+  #queue { flex:auto }
+}
+@media (max-width:760px) {
+  header { padding:12px 16px; flex-wrap:wrap; gap:9px }
+  .logo { width:29px; height:29px }
+  h1 { font-size:18px }
+  #reportTitle { font-size:13px; padding-left:10px; margin-left:0 }
+  #tools { gap:4px; margin-left:auto }
+  #tools button { font-size:12px; padding:6px 9px; gap:4px }
+  #desk { display:block }
+  .rail { position:static; padding:0 16px; background:white; border-right:0; border-bottom:1px solid var(--line) }
+  .progress { padding:12px 0; gap:10px; border:none }
+  .progress div:last-child { display:flex; align-items:center; justify-content:space-between; flex:1 }
+  .progress h2 { font-size:14px }
+  .progress p { margin:0 }
+  .ring { height:40px; width:40px }
+  .ring strong { height:34px; width:34px; font-size:11px }
+  .caption,.rail .foot { display:none }
+  #queue { display:flex; gap:5px; scrollbar-width:none; padding:0 0 10px }
+  #queue button { width:auto; max-width:80vw; margin:0; padding:7px 9px; flex:none }
+  #workbench { --gutter:14px }
+  .toolbar { padding:11px 0 14px }
+  .fields { flex:auto }
+  .search { flex:1 }
+  #tabs { gap:22px }
+  .card { padding:13px; margin-bottom:12px }
+  .byline { gap:5px }
+  .reason { font-size:14px }
+  .diff>div { grid-template-columns:22px minmax(0,1fr); padding:10px 10px 10px 5px }
+  .cardfoot button { padding:7px 10px }
+  .changes { padding:0 16px }
+}
+@media (max-width:400px) {
+  header { padding:10px 12px }
+  #tools { width:100%; justify-content:space-between }
+  #tools button { padding:6px }
+  #tools button:not(.ghost) svg,.cardfoot .ghost svg { display:none }
+  .byline .path { min-width:0 }
+  .row { gap:2px }
+  .badge { padding:3px 6px }
+  .cardfoot .actions button { gap:3px; padding:6px 8px }
+}

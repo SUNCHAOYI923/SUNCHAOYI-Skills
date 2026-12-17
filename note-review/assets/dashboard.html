@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>笔记审查</title>
+  <link rel="stylesheet" href="katex.min.css">
+  <link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+  <svg class="sprites" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="book" viewBox="0 0 32 32"><path d="M7 3h16a3 3 0 0 1 3 3v20a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Z" fill="currentColor"/><path d="M10 3v26" stroke="#ffffff" opacity=".48" stroke-width="1.6"/><path d="m14 16 3 3 6-7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+    <symbol id="upload" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m5-5-5 5-5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="undo" viewBox="0 0 24 24"><path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 6 6v3"/></symbol>
+    <symbol id="file" viewBox="0 0 24 24"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10Zm0 0v7h7M8 14h8m-8 3h5"/></symbol>
+    <symbol id="stack" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5Zm0 4 9 5 9-5M3 16l9 5 9-5"/></symbol>
+    <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="cross" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="code" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"/></symbol>
+    <symbol id="edit" viewBox="0 0 24 24"><path d="M4 20l1-5L16 4a2.8 2.8 0 0 1 4 4L9 19ZM14 6l4 4M13 20h8"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5Z"/><path d="m8 12 3 3 5-6"/></symbol>
+    <symbol id="filter" viewBox="0 0 24 24"><path d="M3 6h18M6 12h12M9 18h6"/></symbol>
+  </svg>
+
+  <header>
+    <div class="brand">
+      <svg class="logo" aria-hidden="true"><use href="#book"/></svg>
+      <h1>笔记审查</h1><span id="reportTitle" hidden></span>
+    </div>
+    <input type="file" id="import" hidden accept=".json,application/json">
+    <div class="actions" id="tools" hidden>
+      <button class="ghost" id="undoLast" title="撤销上次操作 (Ctrl + Z)" aria-label="撤销上次操作"><svg><use href="#undo"/></svg></button>
+      <button class="ghost" data-import><svg><use href="#upload"/></svg>导入</button>
+      <button id="exportDecisions" title="导出完整记录，供下次导入续审"><svg><use href="#file"/></svg>导出决定</button>
+      <button id="exportNotes" class="primary"><svg><use href="#download"/></svg>导出笔记</button>
+    </div>
+  </header>
+  <main id="start">
+    <div class="welcome">
+      <svg class="logo" aria-hidden="true"><use href="#book"/></svg>
+      <h2>打开审查报告</h2>
+      <p>拖入报告或上次导出的决定 JSON，继续逐条审查。</p>
+      <div class="actions">
+        <button class="primary" data-import>选择文件</button>
+        <button id="demo">查看示例</button>
+      </div>
+    </div>
+    <script id="payload" type="application/json">
+      {
+        "schemaVersion":1, "title":"示例 · 数学分析",
+        "documents":[{"id":"d","path":"连续函数.md","content":"设 $f$ 在 $[0,1]$ 上连连续。\n因此 $f$ 在 $(0,1)$ 取得最大值。\n证明略。"}],
+        "findings":[
+          {"id":"f0","documentId":"d","category":"direct","status":"auto","start":17,"end":20,"original":"连连续","replacement":"连续","reason":"“连”字重复。"},
+          {"id":"f1","documentId":"d","category":"consistency","status":"pending","start":31,"end":38,"original":"$(0,1)$","replacement":"$[0,1]$","reason":"端点不能删去。例如 $f(x)=x$ 只在右端点取得最大值。"},
+          {"id":"f2","documentId":"d","category":"proof","status":"pending","start":46,"end":50,"original":"证明略。","replacement":"由闭区间上的极值定理，连续函数 $f$ 一定能取到最大值。","reason":"补出结论所依赖的定理和条件。"}
+        ]
+      }
+    </script>
+  </main>
+
+  <main id="desk" hidden>
+    <aside class="rail" aria-label="笔记与进度">
+      <div class="progress">
+        <div class="ring" id="progressRing"><strong id="percent"></strong></div>
+        <div><h2>审查进度</h2><p id="progressText"></p></div>
+      </div>
+      <h2 class="caption">笔记<span id="fileCount"></span></h2>
+      <nav id="queue" aria-label="选择笔记"></nav>
+      <div class="foot">
+        <div class="keys"><kbd>J</kbd><kbd>K</kbd> 切换建议</div>
+        <div class="keys"><kbd>A</kbd> 采纳 <kbd>R</kbd> 保留</div>
+        <div class="keys"><kbd>/</kbd> 搜索 <kbd>Ctrl Z</kbd> 撤销</div>
+      </div>
+    </aside>
+    <section id="workbench" aria-label="审查建议">
+      <div class="toolbar">
+        <div id="tabs" role="group" aria-label="决定状态"></div>
+        <div class="fields">
+          <label class="field search"><svg><use href="#search"/></svg><input id="query" type="search" aria-label="搜索建议" placeholder="搜索建议"></label>
+          <label class="field category"><svg><use href="#filter"/></svg><select id="category" aria-label="问题类别"></select><svg><use href="#down"/></svg></label>
+        </div>
+      </div>
+      <div id="cards"></div>
+    </section>
+    <aside class="changes" aria-label="修订清单">
+      <div class="summary"><svg><use href="#edit"/></svg><h2>修订清单</h2><span id="changeCount"></span></div>
+      <div id="changes"></div>
+      <div class="foot">
+        <div class="save"><svg><use href="#shield"/></svg><span id="saveState"></span></div>
+        <p>导出包含全部笔记，原文件保持不变。</p>
+      </div>
+    </aside>
+  </main>
+  <div id="notice" role="status" hidden></div>
+  <script src="katex.min.js"></script>
+  <script src="review.js"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>

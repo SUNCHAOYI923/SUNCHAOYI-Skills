@@ -1,0 +1,4 @@
+interface:
+  display_name: "笔记审查"
+  short_description: "定位笔记中的错误与证明缺口，在离线面板逐条复核并导出修订版"
+  default_prompt: "用 $note-review 审查我指定的笔记，生成可直接打开的离线审查面板。"
