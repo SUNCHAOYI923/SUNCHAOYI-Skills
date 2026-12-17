@@ -5,24 +5,15 @@ import argparse
 import re
 from pathlib import Path
 
-from statement_style import HAN, MULTI_CASE_INTRO
-
-PLACEHOLDERS = re.compile(r"\b(?:TODO|TBD|FIXME)\b|待实现|待补充|<fill[^>]*>|\{\{[^}]+\}\}", re.I)
-FENCE_RE = re.compile(r"^```[^\n]*\n.*?^```\s*$", re.M | re.S)
-MATH_RE = re.compile(r"\$\$.*?\$\$|\$[^$\n]+\$", re.S)
-INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
+from statement_style import (FENCE_RE, HAN, MULTI_CASE_INTRO, PLACEHOLDER_RE,
+                             RAW_LITERAL_RE, TOKEN_RE, UNESCAPED_PERCENT_RE)
 
 ZH_REQUIRED = ["## 题目描述", "## 输入格式", "## 输出格式", "## 说明/提示"]
 
 
-def strip_fences(text: str) -> str:
-    return FENCE_RE.sub("", text)
-
-
-def strip_protected(text: str) -> str:
-    text = strip_fences(text)
-    text = INLINE_CODE_RE.sub("", text)
-    return MATH_RE.sub("", text)
+def blank_lines(match: re.Match) -> str:
+    """Keep diagnostics aligned with the original source after masking code."""
+    return "\n" * match[0].count("\n")
 
 
 def check_heading_order(text: str, required: list[str], errors: list[str]) -> None:
@@ -31,17 +22,15 @@ def check_heading_order(text: str, required: list[str], errors: list[str]) -> No
         matches = list(re.finditer(rf"^{re.escape(heading)}$", text, re.M))
         if not matches:
             errors.append(f"missing required heading: {heading}")
-            positions.append(-1)
         else:
             if len(matches) > 1:
                 errors.append(f"duplicate required heading: {heading}")
             positions.append(matches[0].start())
-    present = [p for p in positions if p >= 0]
-    if len(present) == len(required) and present != sorted(present):
+    if len(positions) == len(required) and positions != sorted(positions):
         errors.append("required headings are not in canonical order")
 
 
-def check_background(text: str, language: str, errors: list[str]) -> None:
+def check_background(text: str, errors: list[str]) -> None:
     heading = "## 题目背景"
     description = "## 题目描述"
     matches = list(re.finditer(rf"^{re.escape(heading)}$", text, re.M))
@@ -62,16 +51,14 @@ def check_background(text: str, language: str, errors: list[str]) -> None:
 
 
 def check_math_percent(text: str, errors: list[str]) -> None:
-    for match in MATH_RE.finditer(strip_fences(text)):
+    for match in TOKEN_RE.finditer(text):
         token = match.group(0)
-        if re.search(r"(?<!\\)%", token):
+        if token.startswith("$") and UNESCAPED_PERCENT_RE.search(token):
             line = text.count("\n", 0, match.start()) + 1
             errors.append(f"unescaped '%' in LaTeX math near line {line}; write \\% (for example $100\\%$)")
 
 
-def check_zh_typography(text: str, errors: list[str], warnings: list[str]) -> None:
-    prose = strip_fences(text)
-
+def check_zh_typography(prose: str, errors: list[str], warnings: list[str]) -> None:
     adjacency_patterns = [
         (fr"[{HAN}][A-Za-z0-9]", "missing space between Chinese and an ASCII letter/digit"),
         (fr"[A-Za-z0-9][{HAN}]", "missing space between an ASCII letter/digit and Chinese"),
@@ -84,8 +71,8 @@ def check_zh_typography(text: str, errors: list[str], warnings: list[str]) -> No
             line = prose.count("\n", 0, match.start()) + 1
             errors.append(f"{message} near line {line}: {match.group(0)!r}")
 
-    unprotected = strip_protected(text)
-    raw_literal = re.search(r"(?<![A-Za-z`])(Yes|No)(?![A-Za-z`])", unprotected)
+    unprotected = TOKEN_RE.sub(blank_lines, prose)
+    raw_literal = RAW_LITERAL_RE.search(unprotected)
     if raw_literal:
         line = unprotected.count("\n", 0, raw_literal.start()) + 1
         errors.append(f"output literal {raw_literal.group(1)!r} must use inline code near line {line}, e.g. `{raw_literal.group(1)}`")
@@ -120,10 +107,10 @@ def check_multiple_cases(text: str, language: str, variable: str, errors: list[s
 def check_point_table_headers(text: str, errors: list[str]) -> None:
     lines = text.splitlines()
     for line_number, line in enumerate(lines, 1):
-        if line.lstrip().startswith("|") and "测试点编号" in line and "分值" in line:
-            errors.append(f"test-point table must not list scores near line {line_number}; only bundled subtask tables may list scores")
-        if not (line.lstrip().startswith("|") and "测试点编号" in line):
+        if not line.lstrip().startswith("|") or "测试点编号" not in line:
             continue
+        if "分值" in line:
+            errors.append(f"test-point table must not list scores near line {line_number}; only bundled subtask tables may list scores")
         headers = [cell.strip() for cell in line.strip().strip("|").split("|")]
         bare_variables = [i for i, cell in enumerate(headers) if re.fullmatch(r"\$[A-Za-z](?:_[A-Za-z0-9{}]+)?\$", cell)]
         if not bare_variables:
@@ -150,13 +137,46 @@ def check_data_range_notation(text: str, errors: list[str], warnings: list[str])
     marker = re.search(r"\*\*【数据范围】\*\*|^## 限制条件$", text, re.M)
     if not marker:
         return
-    section = strip_fences(text[marker.end():])
+    section = text[marker.end():]
     if re.search(r"(?<![A-Za-z0-9])\d+(?:\.\d+)?[eE][+-]?\d+(?![A-Za-z0-9])", section):
         errors.append("data range uses e notation; write powers of ten in LaTeX, e.g. $2 \\times 10^5$")
     for match in re.finditer(r"(?<![A-Za-z0-9])\d{4,}(?![A-Za-z0-9])", section):
         number = match.group(0)
         if len(number.rstrip("0")) <= 2 and len(number) - len(number.rstrip("0")) >= 3:
             warnings.append(f"large rounded bound {number} in data range; prefer a power of ten such as $10^5$ or $2 \\times 10^5$")
+
+
+def lint_statement(text: str, *, multiple_test_cases: bool = False,
+                   test_count_variable: str = "t") -> tuple[list[str], list[str]]:
+    text, block_count = FENCE_RE.subn(blank_lines, text)
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    if not re.search(r"^#\s+\S+\s+.+$", text, re.M):
+        errors.append("missing '# <problem-id> <title>' heading")
+
+    check_heading_order(text, ZH_REQUIRED, errors)
+    check_background(text, errors)
+    if "## 限制条件" not in text and "【数据范围】" not in text:
+        errors.append("missing data-range section (## 限制条件 or 【数据范围】)")
+
+    sample_heading = r"^## 输入输出样例 #1$"
+    if not re.search(sample_heading, text, re.M):
+        warnings.append("no sample #1 found")
+    if not block_count:
+        warnings.append("sample/code blocks are missing")
+    if PLACEHOLDER_RE.search(text):
+        errors.append("statement contains placeholders")
+    if "由 ChatGPT" in text or "Translated by ChatGPT" in text:
+        warnings.append("statement contains ChatGPT attribution; keep only if requested")
+
+    check_math_percent(text, errors)
+    check_zh_typography(text, errors, warnings)
+    check_point_table_headers(text, errors)
+    check_data_range_notation(text, errors, warnings)
+    if multiple_test_cases:
+        check_multiple_cases(text, "zh-CN", test_count_variable, errors)
+    return list(dict.fromkeys(errors)), list(dict.fromkeys(warnings))
 
 
 def main() -> int:
@@ -168,41 +188,12 @@ def main() -> int:
     parser.add_argument("--test-count-variable", default="t")
     args = parser.parse_args()
 
-    text = args.statement.read_text(encoding="utf-8")
-    language = "zh-CN"
-
-    errors: list[str] = []
-    warnings: list[str] = []
-
-    if not re.search(r"^#\s+\S+\s+.+$", text, re.M):
-        errors.append("missing '# <problem-id> <title>' heading")
-
-    required = ZH_REQUIRED
-    check_heading_order(text, required, errors)
-    check_background(text, language, errors)
-    if "## 限制条件" not in text and "【数据范围】" not in text:
-        errors.append("missing data-range section (## 限制条件 or 【数据范围】)")
-
-    sample_heading = r"^## 输入输出样例 #1$"
-    if not re.search(sample_heading, text, re.M):
-        warnings.append("no sample #1 found")
-    if "```" not in text:
-        warnings.append("sample/code blocks are missing")
-    if PLACEHOLDERS.search(text):
-        errors.append("statement contains placeholders")
-    if "由 ChatGPT" in text or "Translated by ChatGPT" in text:
-        warnings.append("statement contains ChatGPT attribution; keep only if requested")
-
-    check_math_percent(text, errors)
-    check_zh_typography(text, errors, warnings)
-    check_point_table_headers(text, errors)
-    check_data_range_notation(text, errors, warnings)
-    if args.multiple_test_cases:
-        check_multiple_cases(text, language, args.test_count_variable, errors)
-
-    for item in dict.fromkeys(warnings):
+    errors, warnings = lint_statement(args.statement.read_text(encoding="utf-8"),
+                                      multiple_test_cases=args.multiple_test_cases,
+                                      test_count_variable=args.test_count_variable)
+    for item in warnings:
         print(f"warning: {item}")
-    for item in dict.fromkeys(errors):
+    for item in errors:
         print(f"error: {item}")
 
     if errors or (args.strict and warnings):

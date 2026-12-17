@@ -64,44 +64,67 @@ def generator_args(args: list[Any], seed: int) -> list[str]:
     return result
 
 
-def checker_verdict(returncode: int) -> str:
+def testlib_dir(path: Path) -> Path:
+    include = path if path.is_dir() else path.parent
+    if not (include / "testlib.h").is_file():
+        raise ValueError(f"testlib.h not found in {include}")
+    return include
+
+
+def validate_checker(root: Path, mode: str) -> None:
+    present = (root / "checker.cpp").is_file()
+    if mode == "standard" and present:
+        raise ValueError("checker.cpp exists but checker mode is standard")
+    if mode != "standard" and not present:
+        raise ValueError(f"checker mode is {mode}, but checker.cpp is missing")
+
+
+def checker_verdict(returncode: int, stderr: bytes = b"") -> str:
     # Default Testlib exit codes; _fail / crash / timeout are judge errors.
     if returncode == 0:
         return "AC"
     if returncode in {1, 2, 4, 8}:
         return "WA"
-    raise RuntimeError(f"checker failed with exit code {returncode}; this is not a contestant rejection")
+    detail = stderr.decode(errors="replace").strip()
+    raise RuntimeError(f"checker failed with exit code {returncode}; this is not a contestant rejection\n{detail}")
 
 
-def verify_samples(spec: dict[str, Any], build: Path, work: Path, *, checker: bool, timeout: float) -> None:
+def compare(checker: Path | None, inp: Path, out: Path, ans: Path, timeout: float) -> str:
+    """Apply the same judging rule to samples, official tests and candidate solutions."""
+    if checker is None:
+        return "AC" if out.read_bytes().split() == ans.read_bytes().split() else "WA"
+    proc = run([str(checker), str(inp), str(out), str(ans)], stdout=subprocess.DEVNULL, check=False, timeout=timeout)
+    return checker_verdict(proc.returncode, proc.stderr)
+
+
+def solve_input(build: Path, inp: Path, ans: Path, timeout: float) -> None:
+    with inp.open("rb") as source:
+        run([str(build / "val")], stdin=source, timeout=timeout)
+    with inp.open("rb") as source, ans.open("wb") as sink:
+        run([str(build / "std")], stdin=source, stdout=sink, timeout=timeout)
+    if not ans.stat().st_size:
+        raise RuntimeError(f"standard solution produced an empty answer for {inp.stem}")
+
+
+def verify_samples(spec: dict[str, Any], build: Path, work: Path, *, checker: Path | None, timeout: float) -> None:
     """Exercise the published examples using the same validator and judge as data generation."""
     samples = spec.get("statement", {}).get("samples", [])
     if not isinstance(samples, list):
         raise ValueError("spec.statement.samples must be a list")
+    inp, out, ans = (work / f"sample.{ext}" for ext in ("in", "out", "ans"))
     for index, sample in enumerate(samples, 1):
         if not isinstance(sample, dict):
             raise ValueError(f"sample #{index} must be an object")
-        inp = sample.get("input")
-        expected = sample.get("output")
-        if not isinstance(inp, str) or not inp.strip() or not isinstance(expected, str) or not expected.strip():
-            raise ValueError(f"sample #{index} needs non-empty input and output strings")
-        in_path = work / "sample.in"
-        answer_path = work / "sample.ans"
-        output_path = work / "sample.out"
-        in_path.write_text(inp, encoding="utf-8")
-        output_path.write_text(expected, encoding="utf-8")
+        for key, path in (("input", inp), ("output", out)):
+            text = sample.get(key)
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError(f"sample #{index} needs non-empty input and output strings")
+            path.write_text(text.replace("\r\n", "\n"), encoding="utf-8")
         try:
-            with in_path.open("rb") as source:
-                run([str(build / "val")], stdin=source, timeout=timeout)
-            with in_path.open("rb") as source, answer_path.open("wb") as sink:
-                run([str(build / "std")], stdin=source, stdout=sink, timeout=timeout)
-            if checker:
-                result = run([str(build / "checker"), str(in_path), str(output_path), str(answer_path)],
-                             check=False, timeout=timeout)
-                if checker_verdict(result.returncode) != "AC":
-                    raise RuntimeError("published output is rejected by the checker")
-            elif output_path.read_bytes().split() != answer_path.read_bytes().split():
-                raise RuntimeError("published output differs from the standard solution")
+            solve_input(build, inp, ans, timeout)
+            if compare(checker, inp, out, ans, timeout) != "AC":
+                raise RuntimeError("published output is rejected by the checker" if checker
+                                   else "published output differs from the standard solution")
         except RuntimeError as exc:
             raise RuntimeError(f"sample #{index}: {exc}") from exc
 
@@ -209,20 +232,18 @@ def validate_subtasks(spec: dict[str, Any], cases: list[dict[str, Any]]) -> list
 
 
 def deterministic_zip(zip_path: Path, data_dir: Path, manifest: dict[str, Any]) -> None:
-    compression = zipfile.ZIP_DEFLATED
-    with zipfile.ZipFile(zip_path, "w", compression=compression, compresslevel=9) as zf:
-        for path in sorted(data_dir.iterdir(), key=lambda p: p.name):
-            if not path.is_file():
-                continue
-            info = zipfile.ZipInfo(path.name, date_time=(1980, 1, 1, 0, 0, 0))
-            info.compress_type = compression
-            info.external_attr = 0o644 << 16
-            zf.writestr(info, path.read_bytes())
-        info = zipfile.ZipInfo("manifest.json", date_time=(1980, 1, 1, 0, 0, 0))
-        info.compress_type = compression
+    def entry(name: str) -> zipfile.ZipInfo:
+        info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+        info.compress_type = zipfile.ZIP_DEFLATED
         info.external_attr = 0o644 << 16
-        payload = json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True).encode("utf-8") + b"\n"
-        zf.writestr(info, payload)
+        return info
+
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for path in sorted(data_dir.iterdir(), key=lambda p: p.name):
+            if path.is_file():
+                zf.writestr(entry(path.name), path.read_bytes())
+        payload = json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        zf.writestr(entry("manifest.json"), payload.encode("utf-8"))
 
 
 def read_info(path: Path) -> str:
@@ -262,6 +283,36 @@ def package_data(root: Path, data: Path, manifest: dict[str, Any]) -> None:
         info.replace(root / info.name)
 
 
+def generate_case(case: dict[str, Any], seed: int, data: Path, build: Path, timeout: float,
+                  checker: Path | None, test_extra_token: bool) -> dict[str, Any]:
+    name = str(case["name"])
+    gen_args = generator_args(case.get("args", []), seed)
+    inp, ans = data / f"{name}.in", data / f"{name}.ans"
+    with inp.open("wb") as out:
+        run([str(build / "gen"), *gen_args], stdout=out, timeout=timeout)
+    if not inp.stat().st_size:
+        raise RuntimeError(f"generator produced an empty input for {name}")
+    solve_input(build, inp, ans, timeout)
+
+    if checker:
+        if compare(checker, inp, ans, ans, timeout) != "AC":
+            raise RuntimeError(f"checker rejects reference answer: {name}")
+        if test_extra_token:
+            bad = build / "deliberately-corrupt-output.txt"
+            bad.write_bytes(ans.read_bytes() + b"\n__CORRUPT_EXTRA_TOKEN__\n")
+            if compare(checker, inp, bad, ans, timeout) == "AC":
+                raise RuntimeError("checker accepted an output with a deliberately appended invalid token")
+
+    return {
+        "name": name, "generator_args": gen_args,
+        "scale": case.get("scale", ""), "distribution": case.get("distribution", ""),
+        "purpose": case.get("purpose", ""), "targets": case.get("targets", []),
+        "subtasks": case.get("subtasks", []),
+        "input_bytes": inp.stat().st_size, "answer_bytes": ans.stat().st_size,
+        "input_sha256": sha256_file(inp), "answer_sha256": sha256_file(ans),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build data.zip from a final-layout problem directory")
     parser.add_argument("problem_dir", type=Path)
@@ -278,89 +329,34 @@ def main() -> int:
     cases = validate_cases(spec)
     standard = str(spec.get("cpp_standard", "gnu++17"))
 
-    required_sources = ["std.cpp", "gen.cpp", "val.cpp", "info.md", "problem.md"]
-    for name in required_sources:
+    checker_mode = str(spec.get("checker", {}).get("mode", "standard"))
+    validate_checker(root, checker_mode)
+    sources = ["std.cpp", "gen.cpp", "val.cpp"]
+    if checker_mode != "standard":
+        sources.append("checker.cpp")
+    for name in [*sources, "info.md", "problem.md"]:
         if not (root / name).is_file():
             raise SystemExit(f"missing required file: {root / name}")
     read_info(root / "info.md")  # Check before compiling, then use the latest text at packaging time.
-
-    include = args.testlib if args.testlib.is_dir() else args.testlib.parent
-    if not (include / "testlib.h").is_file():
-        raise SystemExit(f"testlib.h not found in {include}")
-
-    checker_mode = str(spec.get("checker", {}).get("mode", "standard"))
-    checker_src = root / "checker.cpp"
-    if checker_mode != "standard" and not checker_src.is_file():
-        raise SystemExit(f"checker mode is {checker_mode}, but checker.cpp is missing")
-    if checker_mode == "standard" and checker_src.is_file():
-        raise SystemExit("checker.cpp exists but spec checker mode is standard")
+    include = testlib_dir(args.testlib)
 
     with tempfile.TemporaryDirectory(prefix="problem-package-") as tmp_name:
         tmp = Path(tmp_name)
-        build = tmp / "build"
-        data = tmp / "data"
+        build, data = tmp / "build", tmp / "data"
         build.mkdir()
         data.mkdir()
+        for name in sources:
+            compile_cpp(root / name, build / Path(name).stem, None if name == "std.cpp" else include, standard)
 
-        compile_cpp(root / "std.cpp", build / "std", None, standard)
-        compile_cpp(root / "gen.cpp", build / "gen", include, standard)
-        compile_cpp(root / "val.cpp", build / "val", include, standard)
-        if checker_src.is_file():
-            compile_cpp(checker_src, build / "checker", include, standard)
-
-        verify_samples(spec, build, tmp, checker=checker_src.is_file(), timeout=args.timeout)
-
+        checker = build / "checker" if checker_mode != "standard" else None
+        verify_samples(spec, build, tmp, checker=checker, timeout=args.timeout)
         global_seed = int(spec.get("data_plan", {}).get("global_seed", 1))
-        manifest_cases: list[dict[str, Any]] = []
-        checker_negative_done = False
-
-        for idx, case in enumerate(cases, 1):
-            name = str(case["name"])
-            gen_args = generator_args(case.get("args", []), global_seed + idx)
-            in_path = data / f"{name}.in"
-            ans_path = data / f"{name}.ans"
-
-            with in_path.open("wb") as out:
-                run([str(build / "gen"), *gen_args], stdout=out, timeout=args.timeout)
-            if in_path.stat().st_size == 0:
-                raise RuntimeError(f"generator produced an empty input for {name}")
-            with in_path.open("rb") as inp:
-                run([str(build / "val")], stdin=inp, timeout=args.timeout)
-            with in_path.open("rb") as inp, ans_path.open("wb") as out:
-                run([str(build / "std")], stdin=inp, stdout=out, timeout=args.timeout)
-            if ans_path.stat().st_size == 0:
-                raise RuntimeError(f"standard solution produced an empty answer for {name}")
-
-            if checker_src.is_file():
-                run([str(build / "checker"), str(in_path), str(ans_path), str(ans_path)], timeout=args.timeout)
-                if not checker_negative_done and not args.skip_negative_checker_test:
-                    bad_path = tmp / "deliberately-corrupt-output.txt"
-                    bad_path.write_bytes(ans_path.read_bytes() + b"\n__CORRUPT_EXTRA_TOKEN__\n")
-                    bad = run(
-                        [str(build / "checker"), str(in_path), str(bad_path), str(ans_path)],
-                        check=False,
-                        timeout=args.timeout,
-                    )
-                    if checker_verdict(bad.returncode) == "AC":
-                        raise RuntimeError("checker accepted an output with a deliberately appended invalid token")
-                    checker_negative_done = True
-
-            manifest_cases.append(
-                {
-                    "name": name,
-                    "generator_args": gen_args,
-                    "scale": case.get("scale", ""),
-                    "distribution": case.get("distribution", ""),
-                    "purpose": case.get("purpose", ""),
-                    "targets": case.get("targets", []),
-                    "subtasks": case.get("subtasks", []),
-                    "input_bytes": in_path.stat().st_size,
-                    "answer_bytes": ans_path.stat().st_size,
-                    "input_sha256": sha256_file(in_path),
-                    "answer_sha256": sha256_file(ans_path),
-                }
-            )
-            print(f"passed {name}")
+        manifest_cases = []
+        for index, case in enumerate(cases, 1):
+            check_extra = index == 1 and not args.skip_negative_checker_test
+            manifest_cases.append(generate_case(case, global_seed + index, data, build, args.timeout,
+                                                checker, test_extra_token=check_extra))
+            print(f"passed {case['name']}")
 
         manifest = {
             "format_version": 1,
@@ -369,8 +365,7 @@ def main() -> int:
             "checker_mode": checker_mode,
             "cpp_standard": standard,
             "global_seed": global_seed,
-            "source_sha256": {name: sha256_file(root / name) for name in
-                              ["std.cpp", "gen.cpp", "val.cpp"] + (["checker.cpp"] if checker_src.is_file() else [])},
+            "source_sha256": {name: sha256_file(root / name) for name in sources},
             "spec_sha256": sha256_file(args.spec),
             "testlib_sha256": sha256_file(include / "testlib.h"),
             "case_count": len(manifest_cases),

@@ -21,13 +21,18 @@ from run_pipeline import (DATA_BEGIN, DATA_END, checker_verdict, compile_cpp, ge
 from assess_solutions import assess
 from scaffold_problem import render_info, render_statement, sanitize_folder_name
 from lint_statement import check_data_range_notation, check_multiple_cases, check_point_table_headers
-from verify_package import inspect_data_zip, verify_statement_samples
+from verify_package import inspect_data_zip, verify_layout, verify_statement_samples
+
+
+def run_tool(script, *args, timeout=60):
+    return subprocess.run([sys.executable, "-B", str(ROOT / "scripts" / script), *map(str, args)],
+                          capture_output=True, text=True, encoding="utf-8", timeout=timeout)
 
 
 class RegressionTests(unittest.TestCase):
     def test_sample_fences_and_significant_blank_lines(self):
         spec = {"statement": {"sample_fence": "plaintext",
-                             "samples": [{"input": "\nab\n", "output": "2\n"}]}}
+                             "samples": [{"input": "\nab\n## 输入输出样例 #2\n### 输出 #1\n", "output": "2\n"}]}}
         rendered = render_statement(spec, False)
         self.assertEqual(verify_statement_samples(rendered, spec, ROOT), [])
         changed = rendered.replace("plaintext\n\nab", "plaintext\nab")
@@ -69,6 +74,23 @@ class RegressionTests(unittest.TestCase):
             text = info.read_text(encoding="utf-8")
             self.assertTrue(text.startswith("intro\n") and text.endswith("\nend"))
             self.assertIn(sha256_file(archive), text)
+
+    def test_manifest_checks_both_files_and_preserves_warnings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "data.zip"
+            case = {"name": "x", "input_sha256": "bad", "answer_sha256": "bad",
+                    "input_bytes": 1, "answer_bytes": 3}
+            with zipfile.ZipFile(archive, "w") as zf:
+                zf.writestr("manifest.json", json.dumps({"case_count": 1, "cases": [case]}))
+                zf.writestr("x.in", "1")
+                zf.writestr("x.ans", "2")
+                zf.writestr("extra.txt", "extra")
+            errors, warnings, _ = inspect_data_zip(archive)
+            self.assertIn("input checksum mismatch for x", errors)
+            self.assertIn("answer checksum mismatch for x", errors)
+            self.assertIn("answer size mismatch for x", errors)
+            self.assertNotIn("input size mismatch for x", errors)
+            self.assertTrue(any("extra.txt" in message for message in warnings))
 
     def test_partial_scoring_uses_exact_points_and_derives_membership(self):
         spec = {"data_plan": {"cases": [{"name": "a"}, {"name": "b"}]},
@@ -260,9 +282,10 @@ for(int i=0;i<n;i++){inf.readInt(-1000000000,1000000000,"a");if(i+1==n)inf.readE
 
     @classmethod
     def pipeline(cls):
-        return subprocess.run([sys.executable, "-B", str(ROOT / "scripts/run_pipeline.py"),
-            str(cls.package), "--spec", str(cls.spec_path), "--testlib", str(cls.header)],
-            capture_output=True, text=True, encoding="utf-8", timeout=180)
+        return run_tool("run_pipeline.py", cls.package, "--spec", cls.spec_path, "--testlib", cls.header, timeout=180)
+
+    def verify(self, package=None, *options):
+        return run_tool("verify_package.py", package or self.package, "--spec", self.spec_path, "--strict", *options)
 
     @classmethod
     def tearDownClass(cls):
@@ -273,10 +296,19 @@ for(int i=0;i<n;i++){inf.readInt(-1000000000,1000000000,"a");if(i+1==n)inf.readE
         proc = self.pipeline()
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual(before, sha256_file(self.package / "data.zip"))
-        proc = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/verify_package.py"),
-            str(self.package), "--spec", str(self.spec_path), "--strict"],
-            capture_output=True, text=True, encoding="utf-8", timeout=30)
+        proc = self.verify()
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_layout_distinguishes_source_forms_and_sample_literals(self):
+        package = self.work / "layout"
+        shutil.copytree(self.package, package)
+        problem = package / "problem.md"
+        problem.write_text(problem.read_text(encoding="utf-8").replace("-7", "TODO"), encoding="utf-8")
+        source = package / "std.cpp"
+        source.write_text("int a[1][1] = {{42}};", encoding="utf-8")
+        self.assertEqual(verify_layout(package, None), ([], []))
+        source.write_text("// TODO", encoding="utf-8")
+        self.assertIn("placeholder found in std.cpp", verify_layout(package, None)[0])
 
     def test_float_template_allows_trailing_whitespace(self):
         checker = self.work / "float.exe"
@@ -305,12 +337,10 @@ for(int i=0;i<n;i++){inf.readInt(-1000000000,1000000000,"a");if(i+1==n)inf.readE
                     dest.writestr(f"{i}.out", src.read(case["name"] + ".ans"))
             (package / "info.md").write_text(info.replace(sha256_file(original), sha256_file(archive)),
                                              encoding="utf-8")
-            cmd = [sys.executable, "-B", str(ROOT / "scripts/verify_package.py"), str(package), "--strict"]
-            proc = subprocess.run(cmd + ["--spec", str(self.spec_path), "--pipeline-zip", str(original)],
-                                  capture_output=True, text=True, encoding="utf-8", timeout=60)
+            proc = self.verify(package, "--pipeline-zip", original)
             if order == cases:
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-                no_spec = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=30)
+                no_spec = run_tool("verify_package.py", package, "--strict")
                 self.assertNotEqual(no_spec.returncode, 0)
                 self.assertIn("requires --spec", no_spec.stdout)
             else:
@@ -334,9 +364,7 @@ for(int i=0;i<n;i++){inf.readInt(-1000000000,1000000000,"a");if(i+1==n)inf.readE
         original = statement.read_text(encoding="utf-8")
         statement.write_text(original.replace("```text\n-7\n```", "```text\n0\n```"), encoding="utf-8")
         try:
-            proc = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/verify_package.py"),
-                str(self.package), "--spec", str(self.spec_path), "--strict"],
-                capture_output=True, text=True, encoding="utf-8", timeout=30)
+            proc = self.verify()
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("sample #1 输出 differs", proc.stdout + proc.stderr)
         finally:
@@ -347,9 +375,7 @@ for(int i=0;i<n;i++){inf.readInt(-1000000000,1000000000,"a");if(i+1==n)inf.readE
         original = source.read_text(encoding="utf-8")
         source.write_text(original + "\n// edited after data generation\n", encoding="utf-8")
         try:
-            proc = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/verify_package.py"),
-                str(self.package), "--spec", str(self.spec_path), "--strict"],
-                capture_output=True, text=True, encoding="utf-8", timeout=30)
+            proc = self.verify()
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("stale relative to std.cpp", proc.stdout + proc.stderr)
         finally:
@@ -366,10 +392,8 @@ for(int i=0;i<n;i++){inf.readInt(-1000000000,1000000000,"a");if(i+1==n)inf.readE
 
     def test_surviving_candidate_cli_returns_nonzero(self):
         report_path = self.work / "survivor.json"
-        proc = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/assess_solutions.py"),
-            str(self.package), "--candidate", str(self.package / "std.cpp"),
-            "--timeout", "2", "--report", str(report_path)],
-            capture_output=True, text=True, encoding="utf-8", timeout=120)
+        proc = run_tool("assess_solutions.py", self.package, "--candidate", self.package / "std.cpp",
+                        "--timeout", "2", "--report", report_path, timeout=120)
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertTrue(json.loads(report_path.read_text(encoding="utf-8"))["solutions"][0]["survived"])
 

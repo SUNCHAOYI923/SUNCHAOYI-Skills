@@ -14,7 +14,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from run_pipeline import checker_verdict, compile_cpp, sha256_file
+from run_pipeline import compare, compile_cpp, sha256_file, testlib_dir, validate_checker
 from verify_package import inspect_data_zip, verify_sources
 
 
@@ -28,20 +28,6 @@ def execute(executable: Path, inp: Path, out: Path, timeout: float) -> tuple[str
         except subprocess.TimeoutExpired:
             verdict = "TLE"
     return verdict, time.perf_counter() - start
-
-
-def compare(checker: Path | None, inp: Path, out: Path, ans: Path, timeout: float) -> str:
-    if checker is None:
-        return "AC" if out.read_bytes().split() == ans.read_bytes().split() else "WA"
-    try:
-        proc = subprocess.run([str(checker), str(inp), str(out), str(ans)],
-                              capture_output=True, timeout=timeout)
-    except subprocess.TimeoutExpired as exc:
-        raise RuntimeError("checker timed out; assessment is invalid") from exc
-    try:
-        return checker_verdict(proc.returncode)
-    except RuntimeError as exc:
-        raise RuntimeError(f"{exc}: {proc.stderr.decode(errors='replace')}") from exc
 
 
 def assess(package: Path, candidates: list[Path], report: Path, *, timeout: float,
@@ -60,21 +46,18 @@ def assess(package: Path, candidates: list[Path], report: Path, *, timeout: floa
         raise ValueError("; ".join(errors))
     standard = standard or manifest.get("cpp_standard", "gnu++17")
     mode = manifest.get("checker_mode", "standard")
+    validate_checker(package, mode)
     with tempfile.TemporaryDirectory(prefix="oi-assess-") as directory:
         work = Path(directory)
         checker = None
         if mode != "standard":
             if testlib is None:
                 raise ValueError("custom checker assessment requires --testlib")
-            include = testlib if testlib.is_dir() else testlib.parent
-            if not (include / "testlib.h").is_file():
-                raise ValueError("testlib.h is missing")
+            include = testlib_dir(testlib)
             if manifest.get("testlib_sha256") and sha256_file(include / "testlib.h") != manifest["testlib_sha256"]:
                 raise ValueError("testlib.h differs from the pipeline version")
             checker = work / "checker.exe"
             compile_cpp(package / "checker.cpp", checker, include, standard)
-        elif (package / "checker.cpp").exists():
-            raise ValueError("checker.cpp exists but the data manifest uses standard mode")
         # Copy only validated root-level pairs, without extracting archive paths.
         inputs = []
         with zipfile.ZipFile(archive) as zf:
@@ -85,33 +68,33 @@ def assess(package: Path, candidates: list[Path], report: Path, *, timeout: floa
                 if checker and compare(checker, inp, ans, ans, checker_timeout) != "AC":
                     raise RuntimeError(f"checker rejects reference answer: {case['name']}")
                 inputs.append((case["name"], inp, ans))
-        # Baseline prevents an unrealistically small time limit from counting every candidate as killed.
-        baseline = work / "baseline.exe"
-        compile_cpp(package / "std.cpp", baseline, None, standard)
-        baseline_cases = []
-        for name, inp, ans in inputs:
-            out = work / "baseline.out"
-            status, elapsed = execute(baseline, inp, out, timeout)
-            if status != "OK" or compare(checker, inp, out, ans, checker_timeout) != "AC":
-                raise RuntimeError(f"standard solution failed baseline on {name}: {status}")
-            baseline_cases.append({"name": name, "elapsed_seconds": round(elapsed, 6)})
-        results = []
-        for i, source in enumerate(candidates):
-            executable = work / f"candidate-{i}.exe"
+
+        def evaluate(source: Path, stem: str, *, baseline: bool = False) -> list[dict]:
+            executable, out = work / f"{stem}.exe", work / f"{stem}.out"
             compile_cpp(source, executable, None, standard)
             rows = []
             for name, inp, ans in inputs:
-                out = work / "candidate.out"
                 status, elapsed = execute(executable, inp, out, timeout)
                 if status == "OK":
                     status = compare(checker, inp, out, ans, checker_timeout)
-                rows.append({"name": name, "verdict": status, "elapsed_seconds": round(elapsed, 6)})
+                if baseline and status != "AC":
+                    raise RuntimeError(f"standard solution failed baseline on {name}: {status}")
+                row = {"name": name, "elapsed_seconds": round(elapsed, 6)}
+                if not baseline:
+                    row["verdict"] = status
+                rows.append(row)
+            return rows
+
+        # Rule out a timeout that is too short even for the standard solution.
+        baseline_cases = evaluate(package / "std.cpp", "baseline", baseline=True)
+        results = []
+        for i, source in enumerate(candidates):
+            rows = evaluate(source, f"candidate-{i}")
             killed = [row["name"] for row in rows if row["verdict"] != "AC"]
             results.append({"source": str(source), "source_sha256": sha256_file(source),
                             "killed_by": killed, "survived": not killed, "cases": rows})
-        result = {"data_sha256": sha256_file(archive), "source_hashes_verified": bool(source_hashes),
-                  "standard_sha256": sha256_file(package / "std.cpp"),
-                  "checker_sha256": sha256_file(package / "checker.cpp") if checker else None,
+        result = {"data_sha256": sha256_file(archive), "source_hashes_verified": True,
+                  "standard_sha256": source_hashes["std.cpp"], "checker_sha256": source_hashes.get("checker.cpp"),
                   "comparison": mode if checker else "whitespace-separated exact tokens",
                   "cpp_standard": standard, "timeout_seconds": timeout,
                   "baseline": baseline_cases, "solutions": results}

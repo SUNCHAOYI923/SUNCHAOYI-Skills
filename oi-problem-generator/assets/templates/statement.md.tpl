@@ -12,12 +12,6 @@
 
 {{OUTPUT_FORMAT}}
 
-{{SAMPLES}}
-
-## 说明/提示
+{{SAMPLES}}## 说明/提示
 
 {{NOTES}}
-
-**【数据范围】**
-
-{{CONSTRAINTS}}

@@ -49,6 +49,19 @@ class ScaffoldTests(unittest.TestCase):
                 self.assertEqual(list(self.package.iterdir()), [note])
                 self.assertEqual(note.read_bytes(), b"original")
 
+    def test_template_like_sample_text_survives_render_and_lint(self):
+        spec = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+        sample = "中文ABC\n{{NOTES}}\n## 输出格式\n"
+        spec["statement"]["samples"][0]["input"] = sample
+        cfg = self.root / "example.json"
+        cfg.write_text(json.dumps(spec), encoding="utf-8")
+        self.assertEqual(self.scaffold(spec=cfg).returncode, 0)
+        text = self.package / "problem.md"
+        self.assertIn(sample, text.read_text(encoding="utf-8"))
+        proc = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/lint_statement.py"),
+                               str(text), "--strict"], capture_output=True, timeout=20)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
     def test_example_answers_by_exhaustive_search(self):
         for sample in json.loads(EXAMPLE.read_text(encoding="utf-8"))["statement"]["samples"]:
             n, text = sample["input"].split()

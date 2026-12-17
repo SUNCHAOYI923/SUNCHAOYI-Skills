@@ -29,8 +29,7 @@ JSON 规格是临时作者输入，不能复制到最终题目目录。可从 [�
 - `samples[]`：`input`、`output` 始终存放实际样例内容，供流水线执行验证。附件样例还可设置 `input_ref`、`output_ref`（例如 `mirror/mirror2.in`、`mirror/mirror2.ans`），题面显示引用，验证器核对引用 ZIP 内文件与实际样例一致。
 - 新题默认将样例解释与数据范围放在 `## 说明/提示`；`data_range_markdown` 填写实际公开范围：ICPC 用完整的“对于 $100\%$ 的数据，……”句子，OI 用测试点表及必要的共同条件。若未填写，脚手架从 `constraints` 生成全局范围；普通测试点部分分会留下待补充标记，须按实际编号手写分布表。只有明确捆绑计分时，脚手架才根据 `partial_scoring.subtasks` 生成带分值的子任务表。表格和实际数据仍需人工逐点核对。
 - `layout: "legacy"` 仅供必须沿用旧稿 `## 限制条件` 排版时使用。`sample_fence` 可覆盖新题默认的 `text` 围栏标记。
-- OI 的普通测试点题面列编号、范围和特殊性质，不列分值；共同下界写在范围列表头（如 `$1 \le n \le$`），各行填上界，较大的上界写成 `$10^5$`、`$2 \times 10^5$` 等。若表头只写变量，各行应写完整区间。只有捆绑子任务表才列分值。实际采用捆绑测试时设置 `partial_scoring.bundled: true`。ICPC 题保持 `partial_scoring.enabled: false`，题面只给 $100\%$ 范围。
-- 已有题面的标题、背景位置、样例围栏和数据范围表格以用户当前版本为准；规格同步保存其语义与样例原文，不用脚手架重新覆盖用户排版。
+- 按 [题面格式](statement-format.md) 核对范围表与 [部分分](partial-scoring.md)。ICPC 设 `partial_scoring.enabled: false`，捆绑测试才设 `partial_scoring.bundled: true`。
 
 ## `data_plan.cases[]`
 

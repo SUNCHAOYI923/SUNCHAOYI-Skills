@@ -1,12 +1,5 @@
-# testlib 依赖
+# Testlib 依赖
 
-本技能不内置第三方 `testlib.h`。请在共享工具目录保存官方版本，并把路径传给数据流水线：
+本技能不内置 `testlib.h`。将 [官方头文件](https://github.com/MikeMirzayanov/testlib/blob/master/testlib.h) 存在题包外的共享工具目录，用 `--testlib` 传入文件或所在目录。生成器、校验器、checker 和错解评测使用同一版本。
 
-```bash
-python scripts/run_pipeline.py \
-  <problem-dir> \
-  --spec /path/to/problem.json \
-  --testlib /path/to/testlib.h
-```
-
-编译 `gen.cpp`、`val.cpp` 和可选 `checker.cpp` 时使用同一个 `testlib.h` 版本。不要把 `testlib.h` 复制进最终题目目录。
+运行技能回归测试时，将 `TESTLIB_H` 设为该头文件的绝对路径，在技能目录运行 `python -B -m unittest discover -s tests -v`。未设置该变量或找不到 `g++` 时会跳过实编测试。
